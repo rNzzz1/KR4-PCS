@@ -110,3 +110,4 @@
 /Users/osipuzunan/PCS-4-KR/TouristGuide/obj/Debug/net9.0/TouristGuide.pdb
 /Users/osipuzunan/PCS-4-KR/TouristGuide/obj/Debug/net9.0/TouristGuide.genruntimeconfig.cache
 /Users/osipuzunan/PCS-4-KR/TouristGuide/obj/Debug/net9.0/ref/TouristGuide.dll
+/Users/osipuzunan/PCS-4-KR/TouristGuide/obj/Debug/net9.0/TouristGuide.sourcelink.json

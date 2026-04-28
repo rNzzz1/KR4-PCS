@@ -1,0 +1,366 @@
+@model ProductionManagement.ViewModels.DashboardViewModel
+@{
+    ViewData["Title"] = "Управление производством";
+    var allMaterials = Model.Materials.OrderBy(material => material.Name).ToList();
+    var availableLines = Model.Lines.Where(line => line.Status == "Active" && line.CurrentWorkOrderId == null).ToList();
+    var pendingOrders = Model.Orders.Where(order => order.Status == "Pending").ToList();
+    var allCategories = Model.Products.Select(product => product.Category).Where(category => !string.IsNullOrWhiteSpace(category)).Distinct().Order().ToList();
+}
+
+<section class="hero-panel">
+    <div>
+        <p class="eyebrow">Практическое занятие 5</p>
+        <h1>Интерактивная система управления производством</h1>
+        <p>Планирование заказов, контроль линий, учет материалов и расчет сроков производства.</p>
+    </div>
+    <div class="hero-stats">
+        <span><strong>@Model.Materials.Count</strong> материалов</span>
+        <span><strong>@Model.Products.Count</strong> продуктов</span>
+        <span><strong>@Model.Orders.Count</strong> заказов</span>
+        <span><strong>@Model.Lines.Count</strong> линий</span>
+    </div>
+</section>
+
+@if (TempData["Error"] is not null)
+{
+    <div class="alert alert-danger">@TempData["Error"]</div>
+}
+@if (TempData["Success"] is not null)
+{
+    <div class="alert alert-success">@TempData["Success"]</div>
+}
+
+<section class="management-grid">
+    <article class="panel" id="materials">
+        <div class="panel-heading">
+            <div>
+                <p class="eyebrow">Склад</p>
+                <h2>Материалы</h2>
+            </div>
+            <form asp-action="Index" method="get" class="inline-filter">
+                <input type="hidden" name="category" value="@Model.CategoryFilter" />
+                <input type="hidden" name="search" value="@Model.ProductSearch" />
+                <label>
+                    <input class="form-check-input" type="checkbox" name="lowStock" value="true" checked="@Model.LowStockOnly" onchange="this.form.submit()" />
+                    Только низкий запас
+                </label>
+            </form>
+        </div>
+
+        <div class="table-responsive">
+            <table class="table align-middle">
+                <thead>
+                <tr>
+                    <th>Название</th>
+                    <th>Количество</th>
+                    <th>Ед.</th>
+                    <th>Пополнить</th>
+                </tr>
+                </thead>
+                <tbody>
+                @foreach (var material in Model.Materials)
+                {
+                    <tr class="@(material.IsLowStock ? "low-stock-row" : "")">
+                        <td>@material.Name</td>
+                        <td>
+                            <span class="stock-pill @(material.IsLowStock ? "danger" : "ok")">
+                                @material.Quantity.ToString("0.###")
+                            </span>
+                            <small class="text-muted">мин. @material.MinimalStock.ToString("0.###")</small>
+                        </td>
+                        <td>@material.UnitOfMeasure</td>
+                        <td>
+                            <form asp-action="ReplenishMaterial" method="post" class="compact-form">
+                                <input type="hidden" name="id" value="@material.Id" />
+                                <input class="form-control form-control-sm" type="number" step="0.001" name="amount" value="10" />
+                                <button class="btn btn-sm btn-outline-success" type="submit">Пополнить</button>
+                            </form>
+                        </td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+
+        <form asp-action="AddMaterial" method="post" class="panel-form">
+            <h3>Добавить материал</h3>
+            <input class="form-control" name="name" placeholder="Название" required />
+            <div class="form-row">
+                <input class="form-control" name="quantity" type="number" step="0.001" placeholder="Текущее количество" required />
+                <input class="form-control" name="minStock" type="number" step="0.001" placeholder="Минимальный запас" required />
+                <input class="form-control" name="unit" placeholder="кг, шт, литр" required />
+            </div>
+            <button class="btn btn-primary" type="submit">Добавить</button>
+        </form>
+    </article>
+
+    <article class="panel" id="products">
+        <div class="panel-heading">
+            <div>
+                <p class="eyebrow">Каталог</p>
+                <h2>Продукты</h2>
+            </div>
+        </div>
+
+        <form asp-action="Index" method="get" class="filters">
+            <select class="form-select" name="category">
+                <option value="">Все категории</option>
+                @foreach (var category in allCategories)
+                {
+                    <option value="@category" selected="@(Model.CategoryFilter == category)">@category</option>
+                }
+            </select>
+            <input class="form-control" name="search" value="@Model.ProductSearch" placeholder="Поиск продукта" />
+            <button class="btn btn-outline-primary" type="submit">Найти</button>
+        </form>
+
+        <div class="table-responsive">
+            <table class="table align-middle">
+                <thead>
+                <tr>
+                    <th>Название</th>
+                    <th>Время, мин/шт</th>
+                    <th>Категория</th>
+                    <th>Материалы</th>
+                </tr>
+                </thead>
+                <tbody>
+                @foreach (var product in Model.Products)
+                {
+                    <tr>
+                        <td>
+                            <strong>@product.Name</strong>
+                            <div class="text-muted small">@product.Description</div>
+                        </td>
+                        <td>@product.ProductionTimePerUnit</td>
+                        <td><span class="category-pill">@product.Category</span></td>
+                        <td>
+                            @foreach (var item in product.ProductMaterials)
+                            {
+                                <span class="material-chip">@item.Material?.Name: @item.QuantityNeeded.ToString("0.###") @item.Material?.UnitOfMeasure</span>
+                            }
+                        </td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+
+        <form asp-action="CreateProduct" method="post" class="panel-form">
+            <h3>Создать продукт</h3>
+            <div class="form-row">
+                <input class="form-control" name="name" placeholder="Название" required />
+                <input class="form-control" name="category" placeholder="Категория" required />
+                <input class="form-control" type="number" name="productionTimePerUnit" placeholder="Мин/шт" required />
+            </div>
+            <textarea class="form-control" name="description" rows="2" placeholder="Описание"></textarea>
+            <textarea class="form-control code-input" name="specifications" rows="2" placeholder='{"power":"3 кВт"}'>{}</textarea>
+            <input class="form-control" type="number" name="minimalStock" placeholder="Минимальный запас готовой продукции" value="0" />
+            <div class="material-bindings">
+                @foreach (var material in allMaterials)
+                {
+                    <label>
+                        <span>@material.Name (@material.UnitOfMeasure)</span>
+                        <input type="hidden" name="materialIds" value="@material.Id" />
+                        <input class="form-control form-control-sm" type="number" step="0.001" name="quantityNeeded" value="0" />
+                    </label>
+                }
+            </div>
+            <button class="btn btn-primary" type="submit">Создать продукт</button>
+        </form>
+    </article>
+
+    <article class="panel" id="orders">
+        <div class="panel-heading">
+            <div>
+                <p class="eyebrow">Планирование</p>
+                <h2>Заказы</h2>
+            </div>
+        </div>
+
+        <form asp-action="Index" method="get" class="filters">
+            <select class="form-select" name="orderStatus">
+                <option value="">Все статусы</option>
+                @foreach (var status in new[] { "Pending", "InProgress", "Completed", "Cancelled" })
+                {
+                    <option value="@status" selected="@(Model.OrderStatusFilter == status)">@status</option>
+                }
+            </select>
+            <button class="btn btn-outline-primary" type="submit">Фильтр</button>
+        </form>
+
+        <div class="table-responsive">
+            <table class="table align-middle">
+                <thead>
+                <tr>
+                    <th>Номер</th>
+                    <th>Продукт</th>
+                    <th>Кол-во</th>
+                    <th>Статус</th>
+                    <th>Срок</th>
+                    <th>Действия</th>
+                </tr>
+                </thead>
+                <tbody>
+                @foreach (var order in Model.Orders)
+                {
+                    <tr>
+                        <td>#@order.Id</td>
+                        <td>@order.Product?.Name</td>
+                        <td>@order.Quantity</td>
+                        <td>
+                            <span class="status-badge @order.Status.ToLowerInvariant()">@order.Status</span>
+                            <div class="progress mini-progress">
+                                <div class="progress-bar" style="width:@order.ProgressPercent%"></div>
+                            </div>
+                        </td>
+                        <td>
+                            @order.EstimatedEndDate.ToString("dd.MM.yyyy HH:mm")
+                            <form asp-action="ChangeOrderDate" method="post" class="date-form">
+                                <input type="hidden" name="id" value="@order.Id" />
+                                <input class="form-control form-control-sm" type="datetime-local" name="startDate" value="@order.StartDate.ToString("yyyy-MM-ddTHH:mm")" />
+                                <button class="btn btn-sm btn-outline-secondary" type="submit">Перенести</button>
+                            </form>
+                        </td>
+                        <td>
+                            <form asp-action="StartOrder" method="post" class="inline-action">
+                                <input type="hidden" name="id" value="@order.Id" />
+                                <button class="btn btn-sm btn-success" type="submit">Запустить</button>
+                            </form>
+                            <form asp-action="CancelOrder" method="post" class="inline-action">
+                                <input type="hidden" name="id" value="@order.Id" />
+                                <button class="btn btn-sm btn-outline-danger" type="submit">Отменить</button>
+                            </form>
+                        </td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+
+        <form asp-action="CreateOrder" method="post" class="panel-form" id="orderForm">
+            <h3>Создать заказ</h3>
+            <div class="form-row">
+                <select class="form-select" name="productId" id="productSelect" required>
+                    <option value="">Выберите продукт</option>
+                    @foreach (var product in Model.Products)
+                    {
+                        <option value="@product.Id" data-time="@product.ProductionTimePerUnit">@product.Name</option>
+                    }
+                </select>
+                <input class="form-control" type="number" name="quantity" id="orderQuantity" value="1" min="1" required />
+                <select class="form-select" name="lineId" id="lineSelect">
+                    <option value="">Без линии</option>
+                    @foreach (var line in availableLines)
+                    {
+                        <option value="@line.Id" data-efficiency="@line.EfficiencyFactor">@line.Name (@line.EfficiencyFactor.ToString("0.0")x)</option>
+                    }
+                </select>
+                <input class="form-control" type="datetime-local" name="startDate" value="@DateTime.Now.ToString("yyyy-MM-ddTHH:mm")" />
+            </div>
+            <div class="calculation-preview" id="calculationPreview">Выберите продукт и количество для авторасчета срока.</div>
+            <button class="btn btn-primary" type="submit">Создать заказ</button>
+        </form>
+    </article>
+
+    <article class="panel wide-panel" id="lines">
+        <div class="panel-heading">
+            <div>
+                <p class="eyebrow">Цех</p>
+                <h2>Производственные линии</h2>
+            </div>
+        </div>
+
+        <div class="line-grid">
+            @foreach (var line in Model.Lines)
+            {
+                <div class="line-card @(line.Status == "Active" ? "active" : "stopped")">
+                    <div class="line-top">
+                        <div>
+                            <h3>@line.Name</h3>
+                            <span class="status-badge @line.Status.ToLowerInvariant()">@line.Status</span>
+                        </div>
+                        <form asp-action="SetLineStatus" method="post">
+                            <input type="hidden" name="id" value="@line.Id" />
+                            @if (line.Status == "Active")
+                            {
+                                <input type="hidden" name="status" value="Stopped" />
+                                <button class="btn btn-sm btn-outline-danger" type="submit">Остановить</button>
+                            }
+                            else
+                            {
+                                <input type="hidden" name="status" value="Active" />
+                                <button class="btn btn-sm btn-success" type="submit">Запустить линию</button>
+                            }
+                        </form>
+                    </div>
+
+                    <p class="line-current">
+                        Текущий продукт:
+                        <strong>@(line.CurrentWorkOrder?.Product?.Name ?? "не назначен")</strong>
+                    </p>
+                    <div class="progress">
+                        <div class="progress-bar" style="width:@(line.CurrentWorkOrder?.ProgressPercent ?? 0)%"></div>
+                    </div>
+
+                    <form asp-action="SetLineEfficiency" method="post" class="efficiency-form">
+                        <input type="hidden" name="id" value="@line.Id" />
+                        <label>Коэффициент: <strong>@line.EfficiencyFactor.ToString("0.0")</strong></label>
+                        <input class="form-range" type="range" name="efficiencyFactor" min="0.5" max="2" step="0.1" value="@line.EfficiencyFactor.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)" />
+                        <button class="btn btn-sm btn-outline-primary" type="submit">Сохранить</button>
+                    </form>
+
+                    <form asp-action="AssignOrderToLine" method="post" class="assign-form">
+                        <input type="hidden" name="lineId" value="@line.Id" />
+                        <select class="form-select form-select-sm" name="orderId">
+                            @foreach (var order in pendingOrders)
+                            {
+                                <option value="@order.Id">#@order.Id — @order.Product?.Name (@order.Quantity шт.)</option>
+                            }
+                        </select>
+                        <button class="btn btn-sm btn-outline-success" type="submit">Назначить заказ</button>
+                    </form>
+
+                    <h4>Расписание</h4>
+                    <ul class="schedule-list">
+                        @foreach (var order in line.WorkOrders.OrderBy(order => order.StartDate).Take(5))
+                        {
+                            <li>
+                                <span>#@order.Id @order.Product?.Name</span>
+                                <small>@order.StartDate.ToString("dd.MM HH:mm") → @order.EstimatedEndDate.ToString("dd.MM HH:mm")</small>
+                            </li>
+                        }
+                    </ul>
+                </div>
+            }
+        </div>
+    </article>
+</section>
+
+@section Scripts {
+    <script>
+        const productSelect = document.getElementById('productSelect');
+        const quantityInput = document.getElementById('orderQuantity');
+        const lineSelect = document.getElementById('lineSelect');
+        const preview = document.getElementById('calculationPreview');
+
+        function refreshCalculation() {
+            const selectedProduct = productSelect.options[productSelect.selectedIndex];
+            const selectedLine = lineSelect.options[lineSelect.selectedIndex];
+            const time = Number(selectedProduct?.dataset.time || 0);
+            const quantity = Number(quantityInput.value || 0);
+            const efficiency = Number(selectedLine?.dataset.efficiency || 1);
+            if (!time || !quantity) {
+                preview.textContent = 'Выберите продукт и количество для авторасчета срока.';
+                return;
+            }
+            const minutes = Math.ceil((quantity * time) / efficiency);
+            preview.textContent = `Расчет: ${quantity} × ${time} мин / ${efficiency.toFixed(1)} = ${minutes} мин (${(minutes / 60).toFixed(2)} ч).`;
+        }
+
+        productSelect?.addEventListener('change', refreshCalculation);
+        quantityInput?.addEventListener('input', refreshCalculation);
+        lineSelect?.addEventListener('change', refreshCalculation);
+        refreshCalculation();
+    </script>
+}
